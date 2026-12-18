@@ -5,6 +5,7 @@ description = "Tiny FastAPI service with a /health endpoint"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.115",
+    "urllib3==1.26.4",
     "uvicorn>=0.32",
 ]
 
