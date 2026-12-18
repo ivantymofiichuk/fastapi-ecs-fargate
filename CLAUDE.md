@@ -2,37 +2,33 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+`SPEC.md` is the source of truth for scope, layout, security rules and milestones. This file is a short summary. If the two ever disagree, follow `SPEC.md` and point out the conflict.
+
 ## Status
 
-Greenfield. Only `SPEC.md` exists so far. It's the source of truth for scope, layout and acceptance criteria, and it's built in small milestone PRs (SPEC §9). The commands below are planned. Check that a target exists in the `Makefile` before you rely on it.
+Milestone 1 (app) is done: `app/` has the FastAPI service, tests and Dockerfile. Next is milestone 2 (`app.yml`), then the Terraform stacks (SPEC §9). Check that a `Makefile` target exists before relying on it.
 
-## Commands (planned, via Makefile)
+## Commands
 
-Every infra target fails fast unless `AWS_PROFILE` is set. Never assume a default account.
-
-- `make test`: ruff + pytest for `app/`
+- `make test`: ruff lint + format check, then pytest with coverage
 - Single test: `cd app && uv run pytest tests/test_health.py::test_name -q`
-- Lint/format: `cd app && uv run ruff check . && uv run ruff format --check .`
-- `make run`: build the image and run it locally on :8000, then `curl localhost:8000/health`
-- `make plan`: `terraform plan` for `infra/app`
-- `make bootstrap`, `make deploy IMAGE_TAG=<sha>`, `make destroy`, `make nuke`: these change real AWS resources. The owner runs them. Don't run them yourself.
+- `make fmt`: auto-fix lint and formatting
+- `make run`: build the arm64 image and run it on :8000, then `curl localhost:8000/health`
+- Infra (planned): `make plan`, `make bootstrap`, `make deploy IMAGE_TAG=<sha>`, `make destroy`, `make nuke`. Every infra target fails fast unless `AWS_PROFILE` is set. Only `make plan` is yours to run; the rest change real AWS resources and are for the owner.
 
-## Architecture
+## Architecture in one screen
 
-- **app/**: a FastAPI service (Python 3.12, uv, ruff, pytest) whose only endpoint is `GET /health`, returning `{"status":"ok","version":$APP_VERSION}`. `APP_VERSION` is the image tag, which is the git SHA. Multi-stage, non-root, arm64 image on port 8000.
-- **infra/bootstrap/**: applied once with local state. Holds the S3 state bucket (native `use_lockfile`, no DynamoDB), the GitHub OIDC provider, the CI IAM roles and the AWS Budgets alert. It outlives `make destroy`.
-- **infra/app/**: S3 backend. VPC with **public subnets only, no NAT**: tasks get public IPs to reach ECR and logs, and `task-sg` accepts traffic only from `alb-sg`. Also ECR (immutable tags, `force_delete` so teardown works), ECS Fargate Spot (0.25 vCPU / 0.5 GB, 1 task), an ALB with HTTPS via ACM, and CloudWatch logs.
-- **DNS/TLS**: the domain is on Cloudflare (no Route 53). The ACM cert is DNS-validated through the Terraform `cloudflare` provider. The record is proxied with Full (strict), and `alb-sg` only allows Cloudflare IP ranges. The Cloudflare token is in `CLOUDFLARE_API_TOKEN` locally and in Secrets Manager for CI. It never goes in GitHub secrets.
-- **CI (.github/workflows/)**: OIDC only, with no stored AWS keys. There are three roles, each trusted for a narrow `sub` claim: `gha-plan` (read-only, PRs and main), `gha-ecr-push` (main only, one repo ARN) and `gha-apply` (only through the protected GitHub Environment, as a gated `workflow_dispatch` that applies the reviewed plan). Trivy is the only scanner (image, IaC misconfig, `uv.lock`), and fixable HIGH/CRITICAL findings fail the build. Actions are pinned by SHA. Fork PRs get no AWS access.
+- **app/**: FastAPI (Python 3.12, uv, ruff, pytest). Only `GET /health`, returning `{"status":"ok","version":$APP_VERSION}`. Multi-stage, non-root, arm64 image on port 8000.
+- **infra/bootstrap/**: applied once with local state. State bucket (`use_lockfile`), GitHub OIDC provider, CI roles, Budgets alert.
+- **infra/app/**: VPC with public subnets only and no NAT, ECR, ECS Fargate Spot, ALB with HTTPS, CloudWatch logs.
+- **DNS/TLS**: domain on Cloudflare, ACM validated via the Terraform `cloudflare` provider, proxied with Full (strict), and the ALB only accepts Cloudflare IP ranges.
+- **CI**: OIDC only. Roles `gha-plan` (PRs and main), `gha-ecr-push` (main) and `gha-apply` (protected Environment, gated `workflow_dispatch`). Trivy is the only scanner.
 
-## Workflow
+## Rules
 
-- Follow `SPEC.md`. Work on one phase (one SPEC §9 milestone) at a time, and don't start the next until the current one is done.
-- Run the tests (`make test`, plus `terraform fmt -check` / `validate` for infra changes) before saying a phase is done.
-
-## Conventions
-
-- Public repo: never commit account IDs, real tfvars (only `*.tfvars.example`) or domain-specific values.
-- Every resource is tagged through provider `default_tags` (`Project`, `Environment`, `ManagedBy`, `Repo`, `Owner`).
-- Scanner skips need an inline justification comment.
-- The stack is short-lived (create, verify, destroy), so keep `make destroy` working whenever you add resources.
+- Work on one SPEC §9 milestone at a time, as one small PR. Don't start the next until the current one is done.
+- Before saying a milestone is done: run `make test`, plus `terraform fmt -check` and `terraform validate` for infra changes.
+- Never run `terraform apply` or `destroy` (also denied in `.claude/settings.json`).
+- Public repo: never commit account IDs, real tfvars (only `*.tfvars.example`), domain values or tokens.
+- Tag everything through provider `default_tags`. Scanner skips need an inline justification.
+- Keep `make destroy` working whenever you add a resource.
