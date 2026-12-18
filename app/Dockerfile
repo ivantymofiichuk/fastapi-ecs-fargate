@@ -19,7 +19,11 @@ RUN uv sync --frozen --no-dev --no-editable
 # ---- runtime: only the venv, non-root ----
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
-RUN groupadd --system --gid 10001 app \
+# Pull Debian security fixes the pinned base doesn't have yet (Trivy gates on fixable HIGH/CRITICAL).
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/apt/* /var/log/dpkg.log \
+ && groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 
 COPY --from=builder --chown=root:root /app/.venv /app/.venv
