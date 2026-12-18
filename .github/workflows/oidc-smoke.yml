@@ -1,0 +1,41 @@
+name: oidc-smoke
+
+# SPEC §9.3: prove a GitHub job can assume gha-plan through OIDC with no secrets set.
+# Skipped until the owner has applied bootstrap and set the repo variable AWS_PLAN_ROLE_ARN.
+on:
+  pull_request:
+    paths:
+      - "infra/bootstrap/**"
+      - ".github/workflows/oidc-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oidc-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  whoami:
+    # Fork PRs get no AWS access (SPEC §6.1).
+    if: vars.AWS_PLAN_ROLE_ARN != '' && github.event.pull_request.head.repo.fork != true
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # request the OIDC JWT
+    steps:
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          role-session-name: oidc-smoke-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          mask-aws-account-id: true # public repo: keep the account ID out of logs
+      - name: Who am I
+        run: |
+          arn=$(aws sts get-caller-identity --query Arn --output text)
+          # assumed-role/<role>/<session>: print the role name only.
+          role=$(cut -d/ -f2 <<<"$arn")
+          echo "Assumed role: $role"
+          echo "Assumed role: \`$role\`" >> "$GITHUB_STEP_SUMMARY"
+          [[ "$role" == *-gha-plan ]]
