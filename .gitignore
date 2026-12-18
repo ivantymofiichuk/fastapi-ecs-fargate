@@ -18,3 +18,6 @@ __pycache__/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Terraform partial backend config (bucket name contains the account ID)
+backend.hcl

@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars (gitignored) and fill in. Never commit the real file.
+github_repo  = "<github-owner>/<repo>"
+owner        = "<your-name-or-handle>"
+budget_email = "<alerts@example.com>"
+
+# Optional overrides (defaults shown)
+# aws_region           = "us-east-1"
+# project_name         = "fastapi-ecs-fargate"
+# github_environment   = "dev"
+# budget_limit_usd     = 30
+# secret_recovery_days = 7
