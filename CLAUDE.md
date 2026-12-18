@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Milestone 1 (app) is done: `app/` has the FastAPI service, tests and Dockerfile. Next is milestone 2 (`app.yml`), then the Terraform stacks (SPEC §9). Check that a `Makefile` target exists before relying on it.
+Milestones 1 (app) and 2 (`app.yml`: lint, test, arm64 build, Trivy scan) are done. Next is milestone 3 (bootstrap), then the rest of the Terraform stacks (SPEC §9). The ECR `push` job waits for milestone 6. Check that a `Makefile` target exists before relying on it.
 
 ## Commands
 
