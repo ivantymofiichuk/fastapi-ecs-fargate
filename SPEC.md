@@ -49,7 +49,7 @@ A small, production-shaped reference project for a portfolio and interviews:
 - No other endpoints are needed. FastAPI's `/docs` can stay on.
 
 ### 3.2 Tooling
-- Python 3.12, `uv` for dependencies and the lockfile, `ruff` (lint + format), `pytest` with FastAPI `TestClient`.
+- Python 3.12, plain `uvicorn` (no `[standard]` extras), `uv` for dependencies and the lockfile, `ruff` (lint + format), `pytest` with FastAPI `TestClient`.
 - Served by `uvicorn` on port **8000**.
 
 ### 3.3 Tests
@@ -62,7 +62,7 @@ A small, production-shaped reference project for a portfolio and interviews:
 - Runs as a **non-root** user with a fixed UID. No build tools or cache in the final layer.
 - Base image pinned by digest. Dependabot or Renovate keeps it current.
 - `.dockerignore` excludes tests, `.git` and local envs.
-- Target image size under 150 MB.
+- Target image size under 80 MB compressed (as ECR reports it; the slim base alone is ~140 MB uncompressed).
 
 ## 4. Infrastructure (Terraform)
 
@@ -180,7 +180,7 @@ Every target fails fast if `AWS_PROFILE` is unset. Nothing assumes a default acc
 ## 9. Acceptance criteria and milestones
 Each milestone is one small PR with a conventional-commit title.
 
-1. **App**: `make test` passes, `make run` and then `curl localhost:8000/health` returns 200, and the image is non-root and under 150 MB.
+1. **App**: `make test` passes, `make run` and then `curl localhost:8000/health` returns 200, and the image is non-root and under 80 MB compressed.
 2. **app.yml**: green on a PR, and a fixable HIGH CVE fails the scan job.
 3. **Bootstrap**: the state bucket and OIDC roles exist, and a GitHub job can `aws sts get-caller-identity` with the plan role and no secrets set.
 4. **App infra**: `make deploy` brings up the service, `curl http://<alb>/health` returns 200 with the SHA, and the task is unreachable directly on its public IP.
