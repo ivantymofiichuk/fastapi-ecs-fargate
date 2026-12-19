@@ -31,4 +31,5 @@ Milestones 1 (app) and 2 (`app.yml`: lint, test, arm64 build, Trivy scan) are do
 - Never run `terraform apply` or `destroy` (also denied in `.claude/settings.json`).
 - Public repo: never commit account IDs, real tfvars (only `*.tfvars.example`), domain values or tokens.
 - Tag everything through provider `default_tags`. Scanner skips need an inline justification.
+- App-stack IAM roles: `path = "/<project>/app/"` and `permissions_boundary` from the bootstrap output. Only `AmazonECSTaskExecutionRolePolicy` may be attached; use inline policies for anything else.
 - Keep `make destroy` working whenever you add a resource.

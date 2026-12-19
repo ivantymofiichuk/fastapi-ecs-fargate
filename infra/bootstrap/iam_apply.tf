@@ -60,18 +60,13 @@ data "aws_iam_policy_document" "gha_apply" {
     resources = [local.ecr_repository_arn]
   }
 
+  # ---- IAM: app-stack roles only (path /<project>/app/), always under the permissions boundary ----
+  # The gha-* roles (path "/") and the boundary policy (path "/<project>/") are outside every
+  # resource below, so this role cannot grant itself or the other CI roles more access.
+
   statement {
-    sid = "ManageProjectIam"
+    sid = "ReadAppIam"
     actions = [
-      "iam:AttachRolePolicy",
-      "iam:CreatePolicy",
-      "iam:CreatePolicyVersion",
-      "iam:CreateRole",
-      "iam:DeletePolicy",
-      "iam:DeletePolicyVersion",
-      "iam:DeleteRole",
-      "iam:DeleteRolePolicy",
-      "iam:DetachRolePolicy",
       "iam:GetPolicy",
       "iam:GetPolicyVersion",
       "iam:GetRole",
@@ -81,21 +76,94 @@ data "aws_iam_policy_document" "gha_apply" {
       "iam:ListPolicyVersions",
       "iam:ListRolePolicies",
       "iam:ListRoleTags",
-      "iam:PutRolePolicy",
-      "iam:TagPolicy",
+    ]
+    resources = [
+      local.app_role_arns,
+      local.app_policy_arns,
+      aws_iam_policy.app_boundary.arn,
+      local.ecs_task_execution_policy_arn,
+    ]
+  }
+
+  statement {
+    sid       = "CreateAndEditAppRolesWithBoundary"
+    actions   = ["iam:CreateRole", "iam:PutRolePolicy"]
+    resources = [local.app_role_arns]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [aws_iam_policy.app_boundary.arn]
+    }
+  }
+
+  statement {
+    sid       = "AttachOnlyTaskExecutionPolicy"
+    actions   = ["iam:AttachRolePolicy"]
+    resources = [local.app_role_arns]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [aws_iam_policy.app_boundary.arn]
+    }
+    condition {
+      test     = "ArnEquals"
+      variable = "iam:PolicyARN"
+      values   = [local.ecs_task_execution_policy_arn]
+    }
+  }
+
+  # Removing access, tags and descriptions can't escalate. Trust edits are harmless because the
+  # boundary caps whatever the role can do.
+  statement {
+    sid = "ManageAppRoles"
+    actions = [
+      "iam:DeleteRole",
+      "iam:DeleteRolePolicy",
+      "iam:DetachRolePolicy",
       "iam:TagRole",
-      "iam:UntagPolicy",
       "iam:UntagRole",
       "iam:UpdateAssumeRolePolicy",
       "iam:UpdateRole",
     ]
-    resources = [local.iam_role_arns, local.iam_policy_arns]
+    resources = [local.app_role_arns]
+  }
+
+  # Defense in depth: nothing above allows these, but an explicit deny survives future edits.
+  statement {
+    sid    = "ProtectBoundary"
+    effect = "Deny"
+    actions = [
+      "iam:DeleteRolePermissionsBoundary",
+      "iam:PutRolePermissionsBoundary",
+    ]
+    resources = ["*"]
+  }
+
+  # A role gha-apply creates could trust gha-apply itself (same-account trust needs no identity
+  # permission) and so lend it the boundary's app-secret access. An explicit deny blocks that.
+  statement {
+    sid       = "NoAssumingAppRoles"
+    effect    = "Deny"
+    actions   = ["sts:AssumeRole"]
+    resources = [local.app_role_arns]
   }
 
   statement {
-    sid       = "PassProjectRolesToEcsTasks"
+    sid    = "ProtectBoundaryPolicy"
+    effect = "Deny"
+    actions = [
+      "iam:CreatePolicyVersion",
+      "iam:DeletePolicy",
+      "iam:DeletePolicyVersion",
+      "iam:SetDefaultPolicyVersion",
+    ]
+    resources = [aws_iam_policy.app_boundary.arn]
+  }
+
+  statement {
+    sid       = "PassAppRolesToEcsTasks"
     actions   = ["iam:PassRole"]
-    resources = [local.iam_role_arns]
+    resources = [local.app_role_arns]
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"

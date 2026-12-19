@@ -44,7 +44,12 @@ data "aws_iam_policy_document" "gha_plan" {
       "iam:ListRolePolicies",
       "iam:ListRoleTags",
     ]
-    resources = [local.iam_role_arns, local.iam_policy_arns]
+    resources = [
+      local.app_role_arns,
+      local.app_policy_arns,
+      aws_iam_policy.app_boundary.arn,
+      local.ecs_task_execution_policy_arn,
+    ]
   }
 
   statement {
