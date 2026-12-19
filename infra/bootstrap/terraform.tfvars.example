@@ -3,6 +3,10 @@ github_repo  = "<github-owner>/<repo>"
 owner        = "<your-name-or-handle>"
 budget_email = "<alerts@example.com>"
 
+# Required if the repo uses immutable OIDC subject claims: the sub_claim_prefix from
+#   gh api repos/<owner>/<repo>/actions/oidc/customization/sub
+# github_oidc_sub_prefix = "repo:<owner>@<owner_id>/<repo>@<repo_id>"
+
 # Optional overrides (defaults shown)
 # aws_region           = "us-east-1"
 # project_name         = "fastapi-ecs-fargate"
