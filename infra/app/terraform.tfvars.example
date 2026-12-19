@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars (gitignored) and fill in. Never commit the real file.
+github_repo = "<github-owner>/<repo>"
+owner       = "<your-name-or-handle>"
+aws_region  = "<same region as the bootstrap stack>"
+
+# Optional overrides (defaults shown)
+# project_name = "fastapi-ecs-fargate"
+# vpc_cidr     = "10.0.0.0/16"
