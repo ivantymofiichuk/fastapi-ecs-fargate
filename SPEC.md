@@ -103,6 +103,7 @@ A small, production-shaped reference project for a portfolio and interviews:
 - Task definition: Fargate, `linux/arm64` (Graviton is cheaper), 0.25 vCPU / 0.5 GB, `readonlyRootFilesystem = true`, a non-root user, `APP_VERSION` env, and the awslogs driver.
 - Service: `desired_count = 1`, the capacity provider `FARGATE_SPOT` when `use_spot = true` (default), else `FARGATE`. The deployment circuit breaker is on with rollback.
 - Execution role: AWS managed `AmazonECSTaskExecutionRolePolicy`, scoped down where practical. The task role is empty, since the app calls no AWS APIs.
+- Every app-stack IAM role uses the path `/<project>/app/` and the bootstrap permissions boundary (`app_permissions_boundary_arn`). `gha-apply` can only create or edit roles under that path that carry the boundary, and it can attach only `AmazonECSTaskExecutionRolePolicy`, so it can't escalate through IAM.
 
 **ALB**
 - Internet-facing. HTTPS listener on 443 with the ACM certificate, forwarding to a target group (`target_type = ip`, port 8000). The HTTP listener on 80 redirects to 443.

@@ -33,3 +33,13 @@ output "cloudflare_secret_names" {
   description = "Fill these with `aws secretsmanager put-secret-value` after the first apply."
   value       = { for k, s in aws_secretsmanager_secret.cloudflare : k => s.name }
 }
+
+output "app_iam_path" {
+  description = "IAM path every infra/app role must use (gha-apply can only manage roles under it)."
+  value       = local.app_iam_path
+}
+
+output "app_permissions_boundary_arn" {
+  description = "Permissions boundary every infra/app role must set (permissions_boundary)."
+  value       = aws_iam_policy.app_boundary.arn
+}
