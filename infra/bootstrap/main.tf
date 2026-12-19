@@ -17,4 +17,7 @@ locals {
   iam_policy_arns = "arn:${local.partition}:iam::${local.account_id}:policy/${var.project_name}-*"
 
   oidc_host = "token.actions.githubusercontent.com"
+
+  # Immutable subject claims embed owner/repo IDs, so a deleted-and-recreated repo with the same name can't match.
+  oidc_sub_prefix = coalesce(var.github_oidc_sub_prefix, "repo:${var.github_repo}")
 }
