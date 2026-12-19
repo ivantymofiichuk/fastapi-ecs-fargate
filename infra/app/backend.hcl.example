@@ -1,0 +1,6 @@
+# Copy to backend.hcl (gitignored). Easiest: terraform -chdir=infra/bootstrap output -raw app_backend_config > infra/app/backend.hcl
+bucket       = "<project>-tfstate-<account-id>"
+key          = "app/terraform.tfstate"
+region       = "<bootstrap region>"
+encrypt      = true
+use_lockfile = true
