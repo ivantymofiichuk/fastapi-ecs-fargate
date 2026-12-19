@@ -25,6 +25,21 @@ variable "github_repo" {
   }
 }
 
+variable "github_oidc_sub_prefix" {
+  description = <<-EOT
+    Prefix of the OIDC sub claim GitHub sends for this repo. Leave null for the classic form repo:<github_repo>.
+    With immutable subject claims on (check: gh api repos/<owner>/<repo>/actions/oidc/customization/sub),
+    set it to the returned sub_claim_prefix, e.g. repo:<owner>@<owner_id>/<repo>@<repo_id>.
+  EOT
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.github_oidc_sub_prefix == null || can(regex("^repo:[^:]+$", var.github_oidc_sub_prefix))
+    error_message = "Must look like repo:<owner>/<repo> or repo:<owner>@<id>/<repo>@<id>, with no trailing colon."
+  }
+}
+
 variable "github_environment" {
   description = "Protected GitHub Environment (required reviewers) that may assume gha-apply."
   type        = string

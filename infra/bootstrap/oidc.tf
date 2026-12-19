@@ -8,11 +8,11 @@ resource "aws_iam_openid_connect_provider" "github" {
 data "aws_iam_policy_document" "trust" {
   for_each = {
     plan = [
-      "repo:${var.github_repo}:pull_request",
-      "repo:${var.github_repo}:ref:refs/heads/main",
+      "${local.oidc_sub_prefix}:pull_request",
+      "${local.oidc_sub_prefix}:ref:refs/heads/main",
     ]
-    ecr_push = ["repo:${var.github_repo}:ref:refs/heads/main"]
-    apply    = ["repo:${var.github_repo}:environment:${var.github_environment}"]
+    ecr_push = ["${local.oidc_sub_prefix}:ref:refs/heads/main"]
+    apply    = ["${local.oidc_sub_prefix}:environment:${var.github_environment}"]
   }
 
   statement {
