@@ -6,9 +6,12 @@ IMAGE       := app
 APP_VERSION ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 PLATFORM    ?= linux/arm64
 BOOTSTRAP   := infra/bootstrap
+APP_STACK   := infra/app
+STACKS      := $(BOOTSTRAP) $(APP_STACK)
 TF          ?= terraform
 
-.PHONY: help lint fmt test build run require-profile infra-check bootstrap-init bootstrap-plan bootstrap
+.PHONY: help lint fmt test build run require-profile infra-check bootstrap-init bootstrap-plan bootstrap \
+	app-init app-plan app-apply push destroy
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -34,10 +37,12 @@ run: build ## build and run locally on :8000
 require-profile:
 	@test -n "$(AWS_PROFILE)" || { echo "AWS_PROFILE is not set: export AWS_PROFILE=<profile> first" >&2; exit 1; }
 
-infra-check: ## terraform fmt -check + validate (no AWS access)
-	$(TF) fmt -check -recursive infra
-	$(TF) -chdir=$(BOOTSTRAP) init -backend=false -input=false >/dev/null
-	$(TF) -chdir=$(BOOTSTRAP) validate
+infra-check: ## terraform fmt -check + validate, all stacks (no AWS access)
+	$(TF) fmt -check $$(git ls-files -co --exclude-standard -- 'infra/*.tf')
+	@for s in $(STACKS); do \
+	  echo "== $$s"; \
+	  $(TF) -chdir=$$s init -backend=false -input=false >/dev/null && $(TF) -chdir=$$s validate || exit 1; \
+	done
 
 bootstrap-init: require-profile ## init the bootstrap stack (local state)
 	$(TF) -chdir=$(BOOTSTRAP) init -input=false
@@ -49,3 +54,27 @@ bootstrap: require-profile ## OWNER ONLY: apply the reviewed bootstrap.tfplan
 	@test -f $(BOOTSTRAP)/bootstrap.tfplan || { echo "run make bootstrap-plan first" >&2; exit 1; }
 	$(TF) -chdir=$(BOOTSTRAP) apply -input=false bootstrap.tfplan
 	@rm -f $(BOOTSTRAP)/bootstrap.tfplan
+
+app-init: require-profile ## init infra/app with the S3 backend (needs infra/app/backend.hcl)
+	@test -f $(APP_STACK)/backend.hcl || { echo "missing $(APP_STACK)/backend.hcl: terraform -chdir=$(BOOTSTRAP) output -raw app_backend_config > $(APP_STACK)/backend.hcl" >&2; exit 1; }
+	$(TF) -chdir=$(APP_STACK) init -input=false -backend-config=backend.hcl
+
+app-plan: app-init ## plan infra/app to app.tfplan (read-only)
+	$(TF) -chdir=$(APP_STACK) plan -input=false -out=app.tfplan
+
+app-apply: require-profile ## OWNER ONLY: apply the reviewed app.tfplan
+	@test -f $(APP_STACK)/app.tfplan || { echo "run make app-plan first" >&2; exit 1; }
+	$(TF) -chdir=$(APP_STACK) apply -input=false app.tfplan
+	@rm -f $(APP_STACK)/app.tfplan
+
+push: require-profile ## OWNER ONLY: build the arm64 image and push it to ECR as IMAGE_TAG
+	@test -n "$(IMAGE_TAG)" || { echo "IMAGE_TAG is required, e.g. IMAGE_TAG=$$(git rev-parse HEAD)" >&2; exit 1; }
+	@git diff --quiet HEAD -- $(APP_DIR) || echo "warning: $(APP_DIR)/ has uncommitted changes; the image won't match IMAGE_TAG" >&2
+	@repo=$$($(TF) -chdir=$(APP_STACK) output -raw ecr_repository_url) && \
+	  registry=$${repo%%/*} && region=$$(cut -d. -f4 <<<"$$registry") && \
+	  aws ecr get-login-password --region "$$region" | docker login --username AWS --password-stdin "$$registry" && \
+	  docker build --platform $(PLATFORM) -t "$$repo:$(IMAGE_TAG)" $(APP_DIR) && \
+	  docker push "$$repo:$(IMAGE_TAG)"
+
+destroy: require-profile ## OWNER ONLY: tear down infra/app (ECR images included); asks to confirm
+	$(TF) -chdir=$(APP_STACK) destroy -input=false
