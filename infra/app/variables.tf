@@ -69,3 +69,23 @@ variable "use_spot" {
   type        = bool
   default     = true
 }
+
+variable "domain_name" {
+  description = "App hostname on your Cloudflare zone, e.g. app.example.com. Keep it in terraform.tfvars (gitignored)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", var.domain_name))
+    error_message = "Use a lowercase hostname like app.example.com (no scheme, no trailing dot)."
+  }
+}
+
+variable "cloudflare_zone_id" {
+  description = "Cloudflare zone ID of the domain (dashboard: domain Overview, right sidebar)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{32}$", var.cloudflare_zone_id))
+    error_message = "A Cloudflare zone ID is 32 lowercase hex characters."
+  }
+}

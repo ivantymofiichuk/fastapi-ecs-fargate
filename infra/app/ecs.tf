@@ -93,7 +93,7 @@ resource "aws_ecs_service" "app" {
 
   depends_on = [
     aws_ecs_cluster_capacity_providers.main,
-    aws_lb_listener.http,
+    aws_lb_listener_rule.app,
     aws_iam_role_policy_attachment.task_execution,
   ]
 }

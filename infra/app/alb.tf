@@ -1,4 +1,4 @@
-#trivy:ignore:AVD-AWS-0053 internet-facing by design; alb-sg only admits Cloudflare IP ranges (none until the TLS PR)
+#trivy:ignore:AVD-AWS-0053 internet-facing by design; alb-sg only admits Cloudflare IP ranges and HTTPS only forwards our hostname
 resource "aws_lb" "app" {
   name               = var.project_name
   load_balancer_type = "application"
@@ -29,15 +29,57 @@ resource "aws_lb_target_group" "app" {
   }
 }
 
-# Temporary: plain HTTP forward until the Cloudflare/TLS PR adds HTTPS and turns this into a redirect.
-# Nothing can reach it meanwhile: alb-sg has no ingress rules yet.
-#trivy:ignore:AVD-AWS-0054 temporary HTTP forward; alb-sg has no ingress until the TLS PR, which makes this a 301 to HTTPS
+# Port 80 only redirects to HTTPS.
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.app.arn
   port              = 80
   protocol          = "HTTP"
 
   default_action {
+    type = "redirect"
+    redirect {
+      port        = "443"
+      protocol    = "HTTPS"
+      status_code = "HTTP_301"
+    }
+  }
+
+  # Switch 80 to a redirect only after the HTTPS rule forwards to the target group, so the running
+  # service's target group is never left without a listener.
+  depends_on = [aws_lb_listener_rule.app]
+}
+
+# HTTPS with the ACM cert. Cloudflare connects here in Full (strict) mode and checks the cert.
+resource "aws_lb_listener" "https" {
+  load_balancer_arn = aws_lb.app.arn
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  certificate_arn   = aws_acm_certificate_validation.app.certificate_arn
+
+  # Cloudflare's IP ranges are shared by every Cloudflare customer, so anyone could proxy their own
+  # hostname to this ALB. Only our hostname is forwarded; everything else gets a 404.
+  default_action {
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      message_body = "Not found"
+      status_code  = "404"
+    }
+  }
+}
+
+resource "aws_lb_listener_rule" "app" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 10
+
+  condition {
+    host_header {
+      values = [var.domain_name]
+    }
+  }
+
+  action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.app.arn
   }

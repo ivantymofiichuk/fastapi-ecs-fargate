@@ -3,6 +3,10 @@ github_repo = "<github-owner>/<repo>"
 owner       = "<your-name-or-handle>"
 aws_region  = "<same region as the bootstrap stack>"
 
+# Cloudflare (token comes from the CLOUDFLARE_API_TOKEN environment variable, never from here)
+domain_name        = "app.<your-domain>"
+cloudflare_zone_id = "<32-char zone id>"
+
 # Optional overrides (defaults shown)
 # project_name     = "fastapi-ecs-fargate"
 # vpc_cidr         = "10.0.0.0/16"

@@ -1,5 +1,5 @@
 # Two security groups. Terraform removes AWS's default allow-all egress, so only the rules below exist.
-#   alb-sg:  ingress from Cloudflare IP ranges only (added with Cloudflare/TLS); egress only to tasks.
+#   alb-sg:  ingress 80/443 from Cloudflare IPv4 ranges only; egress only to tasks.
 #   task-sg: ingress 8000 only from alb-sg; egress 443 for AWS APIs (no NAT, no VPC endpoints).
 
 resource "aws_security_group" "alb" {
@@ -42,4 +42,22 @@ resource "aws_vpc_security_group_egress_rule" "task_https" {
   from_port         = 443
   to_port           = 443
   cidr_ipv4         = "0.0.0.0/0"
+}
+
+# Cloudflare publishes its edge ranges; only those may reach the ALB. The ALB is IPv4-only, so
+# IPv6 ranges aren't needed. Keys are "port/cidr", so a range change only touches that rule.
+data "cloudflare_ip_ranges" "edge" {}
+
+resource "aws_vpc_security_group_ingress_rule" "alb_from_cloudflare" {
+  for_each = {
+    for pair in setproduct([80, 443], data.cloudflare_ip_ranges.edge.ipv4_cidrs) :
+    "${pair[0]}/${pair[1]}" => { port = pair[0], cidr = pair[1] }
+  }
+
+  security_group_id = aws_security_group.alb.id
+  description       = "Cloudflare edge on ${each.value.port}"
+  ip_protocol       = "tcp"
+  from_port         = each.value.port
+  to_port           = each.value.port
+  cidr_ipv4         = each.value.cidr
 }

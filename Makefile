@@ -11,7 +11,7 @@ STACKS      := $(BOOTSTRAP) $(APP_STACK)
 TF          ?= terraform
 
 .PHONY: help lint fmt test build run require-profile infra-check bootstrap-init bootstrap-plan bootstrap \
-	app-init app-plan app-apply push deploy destroy require-image-tag
+	app-init app-plan app-apply push deploy destroy require-image-tag require-cf-token
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -59,10 +59,14 @@ app-init: require-profile ## init infra/app with the S3 backend (needs infra/app
 	@test -f $(APP_STACK)/backend.hcl || { echo "missing $(APP_STACK)/backend.hcl: terraform -chdir=$(BOOTSTRAP) output -raw app_backend_config > $(APP_STACK)/backend.hcl" >&2; exit 1; }
 	$(TF) -chdir=$(APP_STACK) init -input=false -backend-config=backend.hcl
 
+# The app stack's cloudflare provider reads CLOUDFLARE_API_TOKEN (read-only token is enough for plan).
+require-cf-token:
+	@test -n "$$CLOUDFLARE_API_TOKEN" || { echo "CLOUDFLARE_API_TOKEN is not set (read -rs CLOUDFLARE_API_TOKEN; export CLOUDFLARE_API_TOKEN)" >&2; exit 1; }
+
 require-image-tag:
 	@test -n "$(IMAGE_TAG)" || { echo "IMAGE_TAG is required, e.g. IMAGE_TAG=$$(git rev-parse HEAD)" >&2; exit 1; }
 
-app-plan: app-init require-image-tag ## plan infra/app with IMAGE_TAG to app.tfplan (read-only)
+app-plan: require-image-tag require-cf-token app-init ## plan infra/app with IMAGE_TAG to app.tfplan (read-only)
 	$(TF) -chdir=$(APP_STACK) plan -input=false -var image_tag=$(IMAGE_TAG) -out=app.tfplan
 
 app-apply: require-profile ## OWNER ONLY: apply the reviewed app.tfplan
@@ -78,12 +82,12 @@ push: require-profile require-image-tag ## OWNER ONLY: build the arm64 image and
 	  docker build --platform $(PLATFORM) -t "$$repo:$(IMAGE_TAG)" $(APP_DIR) && \
 	  docker push "$$repo:$(IMAGE_TAG)"
 
-deploy: require-profile require-image-tag ## OWNER ONLY: check IMAGE_TAG is in ECR, then plan + apply (asks to confirm)
+deploy: require-profile require-image-tag require-cf-token ## OWNER ONLY: check IMAGE_TAG is in ECR, then plan + apply (asks to confirm)
 	@repo=$$($(TF) -chdir=$(APP_STACK) output -raw ecr_repository_url) && region=$$(cut -d. -f4 <<<"$${repo%%/*}") && \
 	  aws ecr describe-images --region "$$region" --repository-name "$${repo#*/}" --image-ids imageTag=$(IMAGE_TAG) >/dev/null || \
 	  { echo "image $(IMAGE_TAG) is not in ECR: run make push IMAGE_TAG=$(IMAGE_TAG) first" >&2; exit 1; }
 	$(TF) -chdir=$(APP_STACK) apply -input=false -var image_tag=$(IMAGE_TAG)
 
 # image_tag is a required variable even for destroy; any valid SHA works because nothing gets created.
-destroy: require-profile ## OWNER ONLY: tear down infra/app (ECR images included); asks to confirm
+destroy: require-profile require-cf-token ## OWNER ONLY: tear down infra/app (ECR images included); asks to confirm
 	$(TF) -chdir=$(APP_STACK) destroy -input=false -var image_tag=$${IMAGE_TAG:-0000000}
