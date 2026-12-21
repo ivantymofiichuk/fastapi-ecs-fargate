@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Milestones 1 (app) and 2 (`app.yml`: lint, test, arm64 build, Trivy scan) are done. Next is milestone 3 (bootstrap), then the rest of the Terraform stacks (SPEC §9). The ECR `push` job waits for milestone 6. Check that a `Makefile` target exists before relying on it.
+Milestones 1 (app), 2 (`app.yml`) and 3 (bootstrap: state bucket, OIDC, CI roles, boundary) are done. Next is milestone 4 (`infra/app`) as three PRs: network + ECR, then ECS + ALB, then Cloudflare/TLS (SPEC §9). The ECR `push` job waits for milestone 6. Check that a `Makefile` target exists before relying on it.
 
 ## Commands
 
@@ -28,6 +28,7 @@ Milestones 1 (app) and 2 (`app.yml`: lint, test, arm64 build, Trivy scan) are do
 
 - Work on one SPEC §9 milestone at a time, as one small PR. Don't start the next until the current one is done.
 - Before saying a milestone is done: run `make test`, plus `terraform fmt -check` and `terraform validate` for infra changes.
+- Before opening or updating any PR that touches `infra/**`, run `/tf-review` (`.claude/skills/tf-review`) and put its verdict and expected plan in the PR description.
 - Never run `terraform apply` or `destroy` (also denied in `.claude/settings.json`).
 - Public repo: never commit account IDs, real tfvars (only `*.tfvars.example`), domain values or tokens.
 - Tag everything through provider `default_tags`. Scanner skips need an inline justification.
