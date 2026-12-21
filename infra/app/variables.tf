@@ -30,3 +30,42 @@ variable "vpc_cidr" {
     error_message = "Use a valid IPv4 CIDR of /22 or larger."
   }
 }
+
+variable "image_tag" {
+  description = "Image tag to run: the git SHA pushed to ECR. Passed per deploy (make deploy IMAGE_TAG=<sha>), never \"latest\"."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{7,40}$", var.image_tag))
+    error_message = "Use a git SHA (7-40 lowercase hex chars); tags are immutable and \"latest\" is not allowed."
+  }
+}
+
+variable "container_cpu" {
+  description = "Fargate task CPU units (256 = 0.25 vCPU)."
+  type        = number
+  default     = 256
+}
+
+variable "container_memory" {
+  description = "Fargate task memory in MiB. Must be a valid pairing with container_cpu."
+  type        = number
+  default     = 512
+}
+
+variable "desired_count" {
+  description = "Number of tasks."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.desired_count >= 0 && var.desired_count <= 2
+    error_message = "0-2 tasks: autoscaling and more tasks are out of scope (SPEC §1)."
+  }
+}
+
+variable "use_spot" {
+  description = "Run on FARGATE_SPOT (about 70% cheaper, 2-minute interruption notice) instead of FARGATE."
+  type        = bool
+  default     = true
+}
