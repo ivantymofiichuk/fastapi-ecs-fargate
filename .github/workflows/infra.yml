@@ -1,7 +1,9 @@
 name: infra
 
 # SPEC §6.3: fmt, validate, Trivy IaC scan and a plan of infra/app on every PR and push to main.
-# Only infra/app is planned here: infra/bootstrap uses local state and is applied by the owner.
+# workflow_dispatch on main adds a gated apply: it pauses for approval in the protected `dev`
+# Environment, then applies exactly the plan from the same run.
+# Only infra/app is handled here: infra/bootstrap uses local state and is applied by the owner.
 on:
   pull_request:
     paths:
@@ -126,6 +128,7 @@ jobs:
       pull-requests: write # sticky plan comment
     outputs:
       image_tag: ${{ steps.tag.outputs.image_tag }}
+      changes: ${{ steps.plan.outputs.changes }}
     env:
       TF_VAR_owner: ${{ vars.TF_VAR_owner }}
       TF_VAR_github_repo: ${{ github.repository }}
@@ -274,3 +277,84 @@ jobs:
             } else {
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
+
+  # Gated apply (SPEC §6.4). Only a dispatch on main, only after scan and plan pass, and only after a
+  # required reviewer approves the `dev` Environment (which also only accepts runs from main). gha-apply
+  # trusts nothing but the environment:dev OIDC claim, so no other job can get these credentials.
+  apply:
+    needs: [scan, plan]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: dev
+    concurrency:
+      group: infra-apply
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # OIDC to assume gha-apply
+    steps:
+      - name: Check environment variables
+        env:
+          APPLY_ROLE: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          REGION: ${{ vars.AWS_REGION }}
+        run: |
+          missing=""
+          for v in APPLY_ROLE STATE_BUCKET REGION; do [[ -n "${!v}" ]] || missing+=" $v"; done
+          if [[ -n "$missing" ]]; then
+            echo "::error::Missing variables (AWS_APPLY_ROLE_ARN goes on the dev Environment):$missing"
+            exit 1
+          fi
+          echo "::add-mask::$STATE_BUCKET"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          role-session-name: infra-apply-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Cloudflare edit token
+        run: |
+          token=$(aws secretsmanager get-secret-value --secret-id "$PROJECT_NAME/cloudflare/apply-token" \
+            --query SecretString --output text)
+          echo "::add-mask::$token"
+          echo "CLOUDFLARE_API_TOKEN=$token" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tfplan
+
+      - name: terraform init
+        env:
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          REGION: ${{ vars.AWS_REGION }}
+        run: |
+          terraform -chdir="$APP_DIR" init \
+            -backend-config="bucket=$STATE_BUCKET" \
+            -backend-config="key=app/terraform.tfstate" \
+            -backend-config="region=$REGION" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+
+      # The saved plan carries its variables; Terraform refuses it if state changed since the plan.
+      - name: terraform apply (the approved plan)
+        env:
+          IMAGE_TAG: ${{ needs.plan.outputs.image_tag }}
+          CHANGES: ${{ needs.plan.outputs.changes }}
+        run: |
+          echo "Applying plan from run ${GITHUB_RUN_ID} (image tag ${IMAGE_TAG:0:12}, changes=${CHANGES})"
+          terraform -chdir="$APP_DIR" apply -lock-timeout=5m -no-color -auto-approve tfplan
+          {
+            echo "### Apply: \`infra/app\`"
+            echo
+            echo "Applied the plan reviewed in this run (image tag \`${IMAGE_TAG:0:12}\`, changes: ${CHANGES})."
+          } >> "$GITHUB_STEP_SUMMARY"
