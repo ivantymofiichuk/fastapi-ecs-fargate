@@ -4,5 +4,11 @@ owner       = "<your-name-or-handle>"
 aws_region  = "<same region as the bootstrap stack>"
 
 # Optional overrides (defaults shown)
-# project_name = "fastapi-ecs-fargate"
-# vpc_cidr     = "10.0.0.0/16"
+# project_name     = "fastapi-ecs-fargate"
+# vpc_cidr         = "10.0.0.0/16"
+# container_cpu    = 256
+# container_memory = 512
+# desired_count    = 1
+# use_spot         = true
+
+# image_tag is not set here: pass it per deploy with make deploy IMAGE_TAG=<git sha>
