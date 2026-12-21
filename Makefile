@@ -82,7 +82,7 @@ push: require-profile require-image-tag ## OWNER ONLY: build the arm64 image and
 	  docker build --platform $(PLATFORM) -t "$$repo:$(IMAGE_TAG)" $(APP_DIR) && \
 	  docker push "$$repo:$(IMAGE_TAG)"
 
-deploy: require-profile require-image-tag require-cf-token ## OWNER ONLY: check IMAGE_TAG is in ECR, then plan + apply (asks to confirm)
+deploy: require-profile require-image-tag require-cf-token app-init ## OWNER ONLY: check IMAGE_TAG is in ECR, then plan + apply (asks to confirm)
 	@repo=$$($(TF) -chdir=$(APP_STACK) output -raw ecr_repository_url) && region=$$(cut -d. -f4 <<<"$${repo%%/*}") && \
 	  aws ecr describe-images --region "$$region" --repository-name "$${repo#*/}" --image-ids imageTag=$(IMAGE_TAG) >/dev/null || \
 	  { echo "image $(IMAGE_TAG) is not in ECR: run make push IMAGE_TAG=$(IMAGE_TAG) first" >&2; exit 1; }
