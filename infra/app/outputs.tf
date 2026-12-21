@@ -24,7 +24,7 @@ output "ecr_repository_url" {
 }
 
 output "alb_dns_name" {
-  description = "ALB DNS name. Unreachable directly by design: only Cloudflare ranges get in (TLS PR)."
+  description = "ALB DNS name. Unreachable directly by design: only Cloudflare ranges get in."
   value       = aws_lb.app.dns_name
 }
 
@@ -41,4 +41,9 @@ output "ecs_service_name" {
 output "target_group_arn" {
   description = "Target group ARN, for checking health: aws elbv2 describe-target-health --target-group-arn <arn>."
   value       = aws_lb_target_group.app.arn
+}
+
+output "app_url" {
+  description = "Public URL (through Cloudflare). curl <app_url>/health"
+  value       = "https://${var.domain_name}"
 }
