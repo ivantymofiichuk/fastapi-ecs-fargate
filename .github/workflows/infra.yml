@@ -149,7 +149,9 @@ jobs:
             echo "::error::Missing repo variables (Settings > Secrets and variables > Actions > Variables):$missing"
             exit 1
           fi
-          # Not secrets, but keep the domain and zone out of public logs.
+          # Best effort: these hide the values in later steps' output. GitHub still prints variables in
+          # step headers before a mask exists, so the account ID (in ARNs/bucket), domain and zone ID can
+          # appear in public logs. None of them are credentials; accepted for this demo.
           echo "::add-mask::$TF_VAR_domain_name"
           echo "::add-mask::$TF_VAR_cloudflare_zone_id"
           echo "::add-mask::$STATE_BUCKET"
@@ -247,7 +249,7 @@ jobs:
               echo "No changes. Infrastructure matches the configuration."
             fi
             echo
-            echo "<sub>Values are left out on purpose (public repo). Full plan: [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}), with the account ID masked.</sub>"
+            echo "<sub>Values are left out on purpose (public repo). Full plan: [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}).</sub>"
           } > plan-summary.md
           cat plan-summary.md >> "$GITHUB_STEP_SUMMARY"
           rm plan.json
