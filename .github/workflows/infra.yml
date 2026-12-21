@@ -1,0 +1,276 @@
+name: infra
+
+# SPEC §6.3: fmt, validate, Trivy IaC scan and a plan of infra/app on every PR and push to main.
+# Only infra/app is planned here: infra/bootstrap uses local state and is applied by the owner.
+on:
+  pull_request:
+    paths:
+      - "infra/**"
+      - ".github/workflows/infra.yml"
+      - ".claude/skills/tf-review/**"
+  push:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - ".github/workflows/infra.yml"
+      - ".claude/skills/tf-review/**"
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag (git SHA) to deploy. Empty = keep the tag that is running now."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.ref }}
+  # Cancel superseded PR runs only; never cancel a main or dispatch run that may be applying.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TF_VERSION: 1.17.3
+  TRIVY_VERSION: v0.77.0
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  PROJECT_NAME: fastapi-ecs-fargate
+  APP_DIR: infra/app
+
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      # Tracked files only (git pathspec "*" also matches "/").
+      - run: git ls-files -z 'infra/*.tf' | xargs -0 terraform fmt -check -diff
+
+  validate:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [bootstrap, app]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - run: terraform -chdir=infra/${{ matrix.stack }} init -backend=false
+      - run: terraform -chdir=infra/${{ matrix.stack }} validate
+
+  scan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write # SARIF upload to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trivy IaC (SARIF)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: config
+          scan-ref: infra
+          skip-dirs: "**/.terraform"
+          format: sarif
+          output: trivy-iac.sarif
+          exit-code: "0"
+      - name: Upload SARIF
+        if: github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-iac.sarif
+          category: trivy-iac
+      # Gate: any finding without an inline, justified skip fails the job.
+      - name: Gate on Trivy IaC
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          skip-setup-trivy: true
+          scan-type: config
+          scan-ref: infra
+          skip-dirs: "**/.terraform"
+          format: table
+          exit-code: "1"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: success() || failure()
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      # Same checks as /tf-review locally: stale or unjustified skips, leaks, lock-file platforms.
+      - name: tf-review checks
+        if: success() || failure()
+        run: .claude/skills/tf-review/scripts/check.sh --all
+
+  plan:
+    needs: [fmt, validate]
+    # Fork PRs get no AWS access (SPEC §6.1).
+    if: github.event.pull_request.head.repo.fork != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # OIDC to assume gha-plan
+      pull-requests: write # sticky plan comment
+    outputs:
+      image_tag: ${{ steps.tag.outputs.image_tag }}
+    env:
+      TF_VAR_owner: ${{ vars.TF_VAR_owner }}
+      TF_VAR_github_repo: ${{ github.repository }}
+      TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+      TF_VAR_domain_name: ${{ vars.TF_VAR_domain_name }}
+      TF_VAR_cloudflare_zone_id: ${{ vars.TF_VAR_cloudflare_zone_id }}
+    steps:
+      - name: Check repo variables
+        env:
+          PLAN_ROLE: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          missing=""
+          for v in PLAN_ROLE STATE_BUCKET TF_VAR_owner TF_VAR_aws_region TF_VAR_domain_name TF_VAR_cloudflare_zone_id; do
+            [[ -n "${!v}" ]] || missing+=" $v"
+          done
+          if [[ -n "$missing" ]]; then
+            echo "::error::Missing repo variables (Settings > Secrets and variables > Actions > Variables):$missing"
+            exit 1
+          fi
+          # Not secrets, but keep the domain and zone out of public logs.
+          echo "::add-mask::$TF_VAR_domain_name"
+          echo "::add-mask::$TF_VAR_cloudflare_zone_id"
+          echo "::add-mask::$STATE_BUCKET"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          role-session-name: infra-plan-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Cloudflare read-only token
+        run: |
+          token=$(aws secretsmanager get-secret-value --secret-id "$PROJECT_NAME/cloudflare/plan-token" \
+            --query SecretString --output text)
+          echo "::add-mask::$token"
+          echo "CLOUDFLARE_API_TOKEN=$token" >> "$GITHUB_ENV"
+
+      - name: terraform init
+        env:
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          terraform -chdir="$APP_DIR" init \
+            -backend-config="bucket=$STATE_BUCKET" \
+            -backend-config="key=app/terraform.tfstate" \
+            -backend-config="region=$TF_VAR_aws_region" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+
+      # Plan with the tag that is running now (read from the task definition in state), so CI shows
+      # infra drift only. A dispatch can ask for a new tag explicitly.
+      - name: Image tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
+        run: |
+          tag="$INPUT_TAG"
+          if [[ -z "$tag" ]]; then
+            tag=$(terraform -chdir="$APP_DIR" show -json | jq -r '
+              [.values.root_module.resources[]? | select(.address == "aws_ecs_task_definition.app")
+               | .values.container_definitions | fromjson | .[0].image | split(":") | last] | first // empty')
+          fi
+          if [[ ! "$tag" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::No valid image tag: nothing deployed yet? Run the dispatch with image_tag set."
+            exit 1
+          fi
+          echo "image_tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Planning with image tag $tag"
+
+      - name: terraform plan
+        id: plan
+        env:
+          TF_VAR_image_tag: ${{ steps.tag.outputs.image_tag }}
+        run: |
+          set +e
+          terraform -chdir="$APP_DIR" plan -lock-timeout=5m -no-color -detailed-exitcode -out=tfplan
+          code=$?
+          set -e
+          [[ $code -eq 1 ]] && exit 1
+          echo "changes=$([[ $code -eq 2 ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      # Public repo: the summary lists actions and resource addresses only, never attribute values.
+      - name: Plan summary
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          terraform -chdir="$APP_DIR" show -json tfplan > plan.json
+          jq -r '
+            [.resource_changes[]? | .change.actions] as $a
+            | "add=\([$a[] | select(. == ["create"])] | length) "
+            + "change=\([$a[] | select(. == ["update"])] | length) "
+            + "replace=\([$a[] | select(length == 2)] | length) "
+            + "destroy=\([$a[] | select(. == ["delete"])] | length)"' plan.json > counts.txt
+          {
+            echo "<!-- infra-plan -->"
+            echo "### Terraform plan: \`infra/app\`"
+            echo
+            echo "**$(sed 's/ / · /g' counts.txt)** (image tag \`${IMAGE_TAG:0:12}\`, event \`$EVENT\`)"
+            echo
+            changes=$(jq -r '.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])
+              | "| \(.change.actions | join(" → ")) | `\(.address)` |"' plan.json)
+            if [[ -n "$changes" ]]; then
+              echo "| Action | Resource |"
+              echo "|---|---|"
+              echo "$changes"
+            else
+              echo "No changes. Infrastructure matches the configuration."
+            fi
+            echo
+            echo "<sub>Values are left out on purpose (public repo). Full plan: [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}), with the account ID masked.</sub>"
+          } > plan-summary.md
+          cat plan-summary.md >> "$GITHUB_STEP_SUMMARY"
+          rm plan.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tfplan
+          path: |
+            ${{ env.APP_DIR }}/tfplan
+            plan-summary.md
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Sticky PR comment
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('plan-summary.md', 'utf8');
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const mine = comments.find(c => c.user.type === 'Bot' && c.body.startsWith('<!-- infra-plan -->'));
+            if (mine) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
