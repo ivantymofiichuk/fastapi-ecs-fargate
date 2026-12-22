@@ -129,6 +129,7 @@ curl https://<your-domain>/health
 make destroy          # removes infra/app: everything billable (ECR images included)
 make teardown-check   # read-only: lists anything left; only bootstrap should remain
 make nuke             # optional: destroy, then empty the state bucket and remove bootstrap too
+NUKE_DRY_RUN=1 make nuke   # shows what nuke would delete, deletes nothing
 ```
 After `make destroy`, a redeploy is step 4 again, starting with `make deploy-ecr`.
 

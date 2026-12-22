@@ -11,7 +11,8 @@ STACKS      := $(BOOTSTRAP) $(APP_STACK)
 TF          ?= terraform
 
 .PHONY: help lint fmt test build run require-profile infra-check bootstrap-init bootstrap-plan bootstrap \
-	app-init app-plan app-apply push deploy destroy require-image-tag require-cf-token
+	app-init app-plan app-apply push deploy destroy require-image-tag require-cf-token \
+	deploy-ecr teardown-check nuke
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -87,6 +88,17 @@ deploy: require-profile require-image-tag require-cf-token app-init ## OWNER ONL
 	  aws ecr describe-images --region "$$region" --repository-name "$${repo#*/}" --image-ids imageTag=$(IMAGE_TAG) >/dev/null || \
 	  { echo "image $(IMAGE_TAG) is not in ECR: run make push IMAGE_TAG=$(IMAGE_TAG) first" >&2; exit 1; }
 	$(TF) -chdir=$(APP_STACK) apply -input=false -var image_tag=$(IMAGE_TAG)
+
+# A fresh stack (or one after `make destroy`) has no ECR repo to push to yet: create just that first.
+deploy-ecr: require-profile require-cf-token app-init ## OWNER ONLY: first deploy step, create only the ECR repo
+	$(TF) -chdir=$(APP_STACK) apply -input=false -var image_tag=0000000 \
+	  -target=aws_ecr_repository.app -target=aws_ecr_lifecycle_policy.app
+
+teardown-check: require-profile ## read-only: list app resources still in AWS (after destroy, only bootstrap)
+	@scripts/teardown-check.sh
+
+nuke: require-profile require-cf-token ## OWNER ONLY: destroy app, empty the state bucket, destroy bootstrap (asks first)
+	@TF="$(TF)" scripts/nuke.sh
 
 # image_tag is a required variable even for destroy; any valid SHA works because nothing gets created.
 destroy: require-profile require-cf-token ## OWNER ONLY: tear down infra/app (ECR images included); asks to confirm
