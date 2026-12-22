@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Milestones 1 (app), 2 (`app.yml`) and 3 (bootstrap: state bucket, OIDC, CI roles, boundary) are done. Milestone 4 (`infra/app`: network, ECR, ECS on Fargate Spot, ALB, Cloudflare/TLS) is done and deployed. Milestone 5 (`infra.yml`: checks and sanitized plan comment on PRs, gated apply through the `dev` Environment) is done. Milestone 6 (push the scanned image to ECR on main as `gha-ecr-push`, tagged with the git SHA) is done. Next is milestone 7 (README, diagram, cost notes, teardown check); tightening `gha-plan`/`gha-apply` to exact actions is deferred (SPEC §9). The ECR `push` job waits for milestone 6. Check that a `Makefile` target exists before relying on it.
+Milestones 1 (app), 2 (`app.yml`) and 3 (bootstrap: state bucket, OIDC, CI roles, boundary) are done. Milestone 4 (`infra/app`: network, ECR, ECS on Fargate Spot, ALB, Cloudflare/TLS) is done and deployed. Milestone 5 (`infra.yml`: checks and sanitized plan comment on PRs, gated apply through the `dev` Environment) is done. Milestone 6 (push the scanned image to ECR on main as `gha-ecr-push`, tagged with the git SHA) is done. Milestone 7 (README, diagram, cost notes, `teardown-check`/`nuke`) is done: `make destroy` was verified to leave only bootstrap. All SPEC §9 milestones are complete; tightening `gha-plan`/`gha-apply` to exact actions is deferred (SPEC §9). The ECR `push` job waits for milestone 6. Check that a `Makefile` target exists before relying on it.
 
 ## Commands
 

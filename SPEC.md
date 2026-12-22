@@ -1,6 +1,6 @@
 # SPEC: FastAPI on ECS Fargate, low cost, keyless CI/CD
 
-Status: v0.2 (2026-12-18). Decisions in §10 are confirmed. CLAUDE.md summarizes this spec for Claude Code; if they ever disagree, this file wins.
+Status: v1.0 (2026-12-22): implemented; all §9 milestones are done. CLAUDE.md summarizes this spec for Claude Code; if they ever disagree, this file wins.
 
 ## 1. Goal
 
