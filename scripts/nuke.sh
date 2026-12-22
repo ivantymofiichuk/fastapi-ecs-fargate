@@ -49,7 +49,8 @@ while :; do
   aws s3api list-object-versions --region "$region" --bucket "$bucket" --max-items 500 --output json \
     | python3 -I -c '
 import json, sys
-d = json.load(sys.stdin)
+raw = sys.stdin.read().strip()
+d = json.loads(raw) if raw else {}  # the CLI prints nothing at all once the bucket is empty
 objs = [{"Key": o["Key"], "VersionId": o["VersionId"]}
         for o in (d.get("Versions") or []) + (d.get("DeleteMarkers") or [])]
 json.dump({"Objects": objs, "Quiet": True}, sys.stdout)' >"$batch"
