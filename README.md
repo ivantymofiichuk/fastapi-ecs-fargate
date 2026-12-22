@@ -5,7 +5,7 @@
 
 A small, production-shaped reference project. It runs a tiny FastAPI service (`GET /health`) on **ECS Fargate Spot (arm64)** behind an **ALB** and **Cloudflare**. Everything is built with **Terraform**, and **GitHub Actions** handles CI/CD through **OIDC only**, with no stored AWS keys. It costs about $1 a day while running and about $0 after `make destroy`.
 
-The design choices, trade-offs and interview talking points are below. [`SPEC.md`](SPEC.md) is the source of truth for scope, and [`docs/architecture.md`](docs/architecture.md) walks through the request and CI flows.
+The design choices and trade-offs are below. [`SPEC.md`](SPEC.md) is the source of truth for scope, and [`docs/architecture.md`](docs/architecture.md) walks through the request and CI flows.
 
 ## Architecture
 
@@ -192,22 +192,6 @@ The biggest items are the ALB and public IPv4 addresses, not compute. That's why
 | AWS-0089 | no state bucket access logs | Would need a second bucket; state is versioned and IAM-restricted |
 
 **Known, accepted:** the account ID (inside ARNs), the domain and the zone ID can appear in public Actions logs, because GitHub prints variables at the top of each step before masks exist. None of them are credentials. The plan PR comment never includes values.
-
-## Interview talking points
-
-- **OIDC end to end:**
-  - Why keyless beats rotated access keys.
-  - What each claim means, and why `sub` scoping (and immutable `sub` claims) stop other repos or a re-created repo from assuming the role.
-  - Why plan, push and apply are separate roles, and why apply sits behind an Environment that accepts only `main`.
-- **Public-only networking:** what it costs and what it risks, how the security groups plus the Cloudflare range and Host-header controls close the gap, and what changes for production.
-- **The IAM escalation fix:** a role allowed to manage `<project>-*` roles could have edited itself. Paths, a boundary, an attach allow-list and an explicit `AssumeRole` deny close every route.
-- **Cost engineering:** ALB and public IPv4 dominate. NAT and interface endpoints would cost more than the whole stack. Graviton plus Spot is about 70% cheaper for compute.
-- **Lessons from building it:**
-  - A stacked PR merged into its already-merged base branch left deployed code missing from `main`. Fix: auto-delete head branches, and check that `main` matches what's deployed.
-  - Immutable OIDC `sub` claims silently broke a classic trust policy.
-  - A wrong region variable surfaced as `AccessDenied` on a secret.
-  - The push job's digest lookup kept needing pull rights until it switched to `ecr:BatchGetImage`, so the push role stayed push-only.
-  - Log masking can't hide values GitHub prints before the mask exists.
 
 ## Next steps (deliberately out of scope)
 - Tighten `gha-plan` and `gha-apply` from service-wide actions to the exact API calls (deferred; escalation is already closed).
