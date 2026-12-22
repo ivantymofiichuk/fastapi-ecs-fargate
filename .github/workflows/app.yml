@@ -209,10 +209,17 @@ jobs:
           remote="$registry/$ECR_REPOSITORY:$SHA"
           aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$registry"
 
+          # Exists check and digest both use ecr:BatchGetImage, which the push role has. Docker-side
+          # inspection either can't parse the Docker v2 manifest the runner pushes or needs
+          # ecr:GetDownloadUrlForLayer (a pull right the push role deliberately lacks).
+          # A missing tag is reported under failures[], not as an error, so images[] is empty.
+          lookup() {
+            aws ecr batch-get-image --region "$REGION" --repository-name "$ECR_REPOSITORY" \
+              --image-ids imageTag="$SHA" --query 'images[0].imageId.imageDigest' --output text
+          }
           # Tags are immutable: a re-run of the same commit finds the image and skips instead of failing.
-          # buildx imagetools reads both Docker v2 and OCI manifests (`docker manifest inspect -v` can't
-          # parse the Docker v2 format the runner pushes) and only needs ecr:BatchGetImage.
-          if docker buildx imagetools inspect "$remote" >/dev/null 2>&1; then
+          existing=$(lookup)
+          if [[ "$existing" == sha256:* ]]; then
             result="already in ECR, skipped"
           else
             docker load -i "$TARBALL"
@@ -220,7 +227,7 @@ jobs:
             docker push "$remote"
             result="pushed"
           fi
-          digest=$(docker buildx imagetools inspect "$remote" --format '{{json .Manifest}}' | jq -r .digest)
+          digest=$(lookup)
           {
             echo "### Image: \`$ECR_REPOSITORY:${SHA:0:12}\` $result"
             echo
