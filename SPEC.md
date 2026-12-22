@@ -157,11 +157,6 @@ A small, production-shaped reference project for a portfolio and interviews:
 2. The owner starts the `apply` workflow with `IMAGE_TAG=<sha>`. A required reviewer approves the Environment, and the job applies the reviewed plan.
 3. Fallback: the owner can run `make deploy IMAGE_TAG=<sha>` locally with their own `AWS_PROFILE`. Claude Code never runs apply (denied in `.claude/settings.json`).
 
-### 6.5 Interview talking points to cover in the README
-- How the OIDC trust works: GitHub signs a JWT, STS validates the issuer, audience and `sub`, and returns short-lived credentials.
-- Why `sub` scoping matters (any repo could otherwise assume the role), and why plan, push and apply are split into separate roles, with apply gated by an Environment.
-- Why the network is public-only, and what changes for production.
-
 ## 7. Makefile
 Every target fails fast if `AWS_PROFILE` is unset. Nothing assumes a default account.
 
@@ -185,7 +180,7 @@ Every target fails fast if `AWS_PROFILE` is unset. Nothing assumes a default acc
   - ECR, logs, S3 state, one Secrets Manager secret: ~$1
   - Cloudflare: free plan
   - **Total ≈ $30–35/mo while running, $0 after `make destroy`** (apart from cents for the state bucket)
-- Security choices and their trade-offs (§4.3, §5), plus the talking points (§6.5).
+- Security choices and their trade-offs (§4.3, §5).
 
 ## 9. Acceptance criteria and milestones
 Each milestone is one small PR with a conventional-commit title.
