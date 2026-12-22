@@ -210,7 +210,9 @@ jobs:
           aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$registry"
 
           # Tags are immutable: a re-run of the same commit finds the image and skips instead of failing.
-          if docker manifest inspect "$remote" >/dev/null 2>&1; then
+          # buildx imagetools reads both Docker v2 and OCI manifests (`docker manifest inspect -v` can't
+          # parse the Docker v2 format the runner pushes) and only needs ecr:BatchGetImage.
+          if docker buildx imagetools inspect "$remote" >/dev/null 2>&1; then
             result="already in ECR, skipped"
           else
             docker load -i "$TARBALL"
@@ -218,7 +220,7 @@ jobs:
             docker push "$remote"
             result="pushed"
           fi
-          digest=$(docker manifest inspect -v "$remote" | jq -r 'if type == "array" then .[0] else . end | .Descriptor.digest')
+          digest=$(docker buildx imagetools inspect "$remote" --format '{{json .Manifest}}' | jq -r .digest)
           {
             echo "### Image: \`$ECR_REPOSITORY:${SHA:0:12}\` $result"
             echo
