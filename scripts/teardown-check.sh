@@ -65,6 +65,38 @@ if [[ -n "$vpc" && "$vpc" != "None" ]]; then
     aws ec2 describe-network-interfaces --region "$REGION" --filters "Name=vpc-id,Values=$vpc" --query 'NetworkInterfaces[].NetworkInterfaceId' --output text
 fi
 
+# The tagging API keeps listing deleted or inactive resources for a while (minutes for EC2, longer
+# for ECS), so check each non-bootstrap ARN directly. Prints "gone" (stale entry), "inactive"
+# (exists but costs nothing) or "live".
+verify_arn() {
+  local arn="$1" id="${1##*/}" out
+  case "$arn" in
+    *":security-group/"*)
+      out="$(aws ec2 describe-security-groups --region "$REGION" --group-ids "$id" --query 'SecurityGroups[].GroupId' --output text 2>&1)" \
+        || { grep -q 'NotFound' <<<"$out" && echo gone && return; echo "error: $out"; return; }
+      echo live ;;
+    *":security-group-rule/"*)
+      out="$(aws ec2 describe-security-group-rules --region "$REGION" --security-group-rule-ids "$id" --query 'SecurityGroupRules[].SecurityGroupRuleId' --output text 2>&1)" \
+        || { grep -q 'NotFound' <<<"$out" && echo gone && return; echo "error: $out"; return; }
+      echo live ;;
+    *":ecs:"*":cluster/"*)
+      out="$(aws ecs describe-clusters --region "$REGION" --clusters "$arn" --query 'clusters[0].status' --output text 2>&1)" || { echo "error: $out"; return; }
+      [[ "$out" == "ACTIVE" ]] && echo live || echo inactive ;;
+    *":ecs:"*":service/"*)
+      local cluster="${arn%/*}"; cluster="${cluster##*/}"
+      out="$(aws ecs describe-services --region "$REGION" --cluster "$cluster" --services "$arn" --query 'services[0].status' --output text 2>&1)" || { echo "error: $out"; return; }
+      [[ "$out" == "ACTIVE" || "$out" == "DRAINING" ]] && echo live || echo inactive ;;
+    *":ecs:"*":task/"*)
+      local cluster="${arn%/*}"; cluster="${cluster##*/}"
+      out="$(aws ecs describe-tasks --region "$REGION" --cluster "$cluster" --tasks "$arn" --query 'tasks[0].lastStatus' --output text 2>&1)" || { echo "error: $out"; return; }
+      [[ "$out" == "STOPPED" || "$out" == "None" ]] && echo inactive || echo live ;;
+    *":ecs:"*":task-definition/"*)
+      out="$(aws ecs describe-task-definition --region "$REGION" --task-definition "$arn" --query 'taskDefinition.status' --output text 2>&1)" || { echo "error: $out"; return; }
+      [[ "$out" == "ACTIVE" ]] && echo live || echo inactive ;;
+    *) echo live ;;
+  esac
+}
+
 echo
 echo "-- everything still tagged Project=$PROJECT (Resource Groups Tagging API, regional)"
 tagged_err="$(mktemp)"
@@ -76,9 +108,13 @@ if tagged="$(aws resourcegroupstaggingapi get-resources --region "$REGION" \
       "arn:aws:s3:::$PROJECT-tfstate-"*|*":secret:$PROJECT/cloudflare/"*|*":budget/$PROJECT-"*|*":iam::"*)
         say bootstrap "$arn" ;;
       *)
-        # The tagging API can list a just-deleted resource for a short while; the direct checks
-        # above are authoritative for the app stack.
-        say LEFTOVER "$arn"; LEFTOVER=1 ;;
+        state="$(verify_arn "$arn")"
+        case "$state" in
+          gone)     say stale "$arn (already deleted; tagging API cache)" ;;
+          inactive) say inactive "$arn (no cost)" ;;
+          error*)   say ERROR "$arn: ${state#error: }"; ERRORS=1 ;;
+          *)        say LEFTOVER "$arn"; LEFTOVER=1 ;;
+        esac ;;
     esac
   done
   [[ -z "$tagged" ]] && say OK "nothing tagged"
