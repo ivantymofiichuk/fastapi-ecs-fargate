@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Milestones 1 (app), 2 (`app.yml`) and 3 (bootstrap: state bucket, OIDC, CI roles, boundary) are done. Next is milestone 4 (`infra/app`) as three PRs: network + ECR, then ECS + ALB, then Cloudflare/TLS (SPEC §9). The ECR `push` job waits for milestone 6. Check that a `Makefile` target exists before relying on it.
+Milestones 1 (app), 2 (`app.yml`) and 3 (bootstrap: state bucket, OIDC, CI roles, boundary) are done. Milestone 4 (`infra/app`: network, ECR, ECS on Fargate Spot, ALB, Cloudflare/TLS) is done and deployed. Milestone 5 (`infra.yml`: checks and plan on PRs, gated apply through the `dev` Environment) is in progress; tightening `gha-plan`/`gha-apply` to exact actions is deferred (SPEC §9). The ECR `push` job waits for milestone 6. Check that a `Makefile` target exists before relying on it.
 
 ## Commands
 
